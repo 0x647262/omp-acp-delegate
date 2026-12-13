@@ -1,10 +1,11 @@
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  SessionEntry,
-} from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AcpRunOptions } from "../src/acp-runner.ts";
+import type {
+  HostExtensionAPI,
+  HostExtensionContext,
+  HostSessionEntry,
+  HostToolDefinition,
+} from "../src/host-types.ts";
 import { ACP_SESSION_ENTRY_TYPE } from "../src/session-binding.ts";
 
 const mocks = vi.hoisted(() => ({ runAcpTask: vi.fn() }));
@@ -15,36 +16,40 @@ vi.mock("../src/acp-runner.ts", () => ({
 
 import acpAdapter from "../index.ts";
 
-interface CapturedTool {
-  execute(
-    toolCallId: string,
-    params: { task: string },
-    signal: AbortSignal | undefined,
-    onUpdate: undefined,
-    ctx: ExtensionContext,
-  ): Promise<unknown>;
-}
-
 interface CapturedCommand {
-  handler(args: string, ctx: ExtensionContext): Promise<void>;
+  handler(args: string, ctx: HostExtensionContext): Promise<void> | void;
 }
 
-type EventHandler = (event: unknown, ctx: ExtensionContext) => void | Promise<void>;
+type EventHandler = (event: unknown, ctx: HostExtensionContext) => void | Promise<void>;
 
-function harness() {
-  const branch: SessionEntry[] = [];
+function harness(options: { withTypebox?: boolean } = {}) {
+  const branch: HostSessionEntry[] = [];
   const appended: Array<{ customType: string; data: unknown }> = [];
   const handlers = new Map<string, EventHandler[]>();
   const notify = vi.fn();
-  let tool: CapturedTool | undefined;
+  const setLabel = vi.fn();
+  let tool: HostToolDefinition<{ task: string }> | undefined;
   let command: CapturedCommand | undefined;
 
-  const pi = {
-    registerTool(value: CapturedTool) { tool = value; },
-    registerCommand(name: string, value: CapturedCommand) {
+  const pi: HostExtensionAPI = {
+    ...(options.withTypebox
+      ? {
+          typebox: {
+            Type: {
+              Object: (props, opts) => ({ type: "object", properties: props, ...opts, __typebox: true }),
+              String: opts => ({ type: "string", ...opts, __typebox: true }),
+            },
+          },
+        }
+      : {}),
+    setLabel,
+    registerTool(value) {
+      tool = value as unknown as HostToolDefinition<{ task: string }>;
+    },
+    registerCommand(name, value) {
       if (name === "acp") command = value;
     },
-    appendEntry(customType: string, data: unknown) {
+    appendEntry(customType, data) {
       appended.push({ customType, data });
       branch.push({
         type: "custom",
@@ -55,22 +60,22 @@ function harness() {
         data,
       });
     },
-    on(name: string, handler: EventHandler) {
+    on(name, handler) {
       handlers.set(name, [...(handlers.get(name) ?? []), handler]);
     },
-  } as unknown as ExtensionAPI;
+  };
 
-  const ctx = {
+  const ctx: HostExtensionContext = {
     cwd: process.cwd(),
     mode: "tui",
     hasUI: true,
-    ui: { notify },
+    ui: { notify, select: vi.fn(async () => undefined) },
     sessionManager: { getBranch: () => [...branch] },
-  } as unknown as ExtensionContext;
+  };
 
   acpAdapter(pi);
   if (!tool || !command) throw new Error("Extension registrations were not captured");
-  return { appended, branch, command, ctx, handlers, notify, tool };
+  return { appended, branch, command, ctx, handlers, notify, setLabel, tool };
 }
 
 beforeEach(() => {
@@ -87,6 +92,27 @@ beforeEach(() => {
 });
 
 describe("extension session binding wiring", () => {
+  it("registers an essential tool using pi.typebox when provided and JSON Schema fallback otherwise", () => {
+    const omp = harness({ withTypebox: true });
+    expect(omp.setLabel).toHaveBeenCalledWith("ACP Delegate");
+    expect(omp.tool.loadMode).toBe("essential");
+    expect(omp.tool.parameters).toMatchObject({ __typebox: true });
+
+    const fallback = harness({ withTypebox: false });
+    expect(fallback.tool.parameters).toEqual({
+      type: "object",
+      properties: {
+        task: {
+          type: "string",
+          minLength: 1,
+          description: "Complete task for the ACP agent",
+        },
+      },
+      required: ["task"],
+      additionalProperties: false,
+    });
+  });
+
   it("persists a new resumable session and supplies it to the next serialized invocation", async () => {
     const { appended, ctx, tool } = harness();
 
@@ -165,17 +191,26 @@ describe("extension session binding wiring", () => {
     }
   });
 
-  it("appends tombstones after forks and tree navigation only", async () => {
+  it("appends tombstones after forks, OMP branches/clears, and tree navigation only", async () => {
     const { appended, ctx, handlers } = harness();
     const start = handlers.get("session_start")![0]!;
+    const branch = handlers.get("session_branch")![0]!;
+    const sw = handlers.get("session_switch")![0]!;
+    const clear = handlers.get("session_clear")![0]!;
     const tree = handlers.get("session_tree")![0]!;
 
+    await start({ type: "session_start" }, ctx);
     await start({ type: "session_start", reason: "resume" }, ctx);
+    await sw({ type: "session_switch", reason: "resume" }, ctx);
     expect(appended).toHaveLength(0);
+
     await start({ type: "session_start", reason: "fork" }, ctx);
+    await branch({ type: "session_branch", reason: "fork" }, ctx);
+    await sw({ type: "session_switch", reason: "fork" }, ctx);
+    await clear({ type: "session_clear" }, ctx);
     await tree({ type: "session_tree", newLeafId: "new", oldLeafId: "old" }, ctx);
 
-    expect(appended).toHaveLength(2);
+    expect(appended).toHaveLength(5);
     expect(appended.every(item => (
       item.customType === ACP_SESSION_ENTRY_TYPE &&
       (item.data as { kind?: string }).kind === "reset"

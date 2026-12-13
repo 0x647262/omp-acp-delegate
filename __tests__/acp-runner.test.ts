@@ -79,7 +79,7 @@ describe("runAcpTask", () => {
     expect(initialize).toMatchObject({
       protocolVersion: acp.PROTOCOL_VERSION,
     });
-    expect(initialize?.clientInfo).toEqual({ name: "pi-acp-delegate", version: "0.2.0" });
+    expect(initialize?.clientInfo).toEqual({ name: "omp-acp-delegate", version: "0.3.0" });
     expect(events.find(event => event.event === "session/new")).toMatchObject({
       cwd: process.cwd(),
       mcpServers: [],
@@ -252,7 +252,7 @@ describe("runAcpTask", () => {
       });
       expect(established).toEqual({ sessionId: "fake-session", resumable: true });
       expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
-      if (mode === "ignore-term") {
+      if (mode === "ignore-term" && process.platform !== "win32") {
         expect(events.some(event => event.event === "sigterm")).toBe(true);
         expect(child?.signalCode).toBe("SIGKILL");
       }

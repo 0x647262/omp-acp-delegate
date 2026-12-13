@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { HostSessionEntry } from "./host-types.ts";
 import type { AgentConfig } from "./config.ts";
 
 export const ACP_SESSION_ENTRY_TYPE = "pi-acp-delegate/session";
@@ -79,7 +79,7 @@ export function parseSessionEntryData(data: unknown): AcpSessionEntryData | unde
 }
 
 export function resolveSessionBinding(
-  branch: readonly SessionEntry[],
+  branch: readonly HostSessionEntry[],
   compatibility: BindingCompatibility,
 ): AcpSessionBinding | undefined {
   for (let index = branch.length - 1; index >= 0; index -= 1) {

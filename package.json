@@ -1,19 +1,18 @@
 {
-  "name": "pi-acp-delegate",
-  "version": "0.2.0",
-  "description": "Delegate tasks from Pi to ACP v1 coding agents",
+  "name": "omp-acp-delegate",
+  "version": "0.3.0",
+  "description": "Delegate tasks from Oh My Pi (OMP) and Pi to ACP v1 coding agents (Antigravity agy acp by default)",
   "author": {
-    "name": "SyJarvis",
-    "email": "jarvisshangye@gmail.com",
-    "url": "https://github.com/SyJarvis"
+    "name": "0x647262",
+    "url": "https://github.com/0x647262"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SyJarvis/pi-acp-delegate.git"
+    "url": "git+https://github.com/0x647262/omp-acp-delegate.git"
   },
-  "homepage": "https://github.com/SyJarvis/pi-acp-delegate#readme",
+  "homepage": "https://github.com/0x647262/omp-acp-delegate#readme",
   "bugs": {
-    "url": "https://github.com/SyJarvis/pi-acp-delegate/issues"
+    "url": "https://github.com/0x647262/omp-acp-delegate/issues"
   },
   "type": "module",
   "types": "./index.ts",
@@ -27,51 +26,47 @@
   "files": [
     "index.ts",
     "src",
+    "skills",
     "examples",
     "README.md",
     "LICENSE"
   ],
   "license": "MIT",
-  "publishConfig": {
-    "access": "public"
-  },
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "prepublishOnly": "npm run typecheck && npm test"
+    "test": "vitest run"
   },
   "keywords": [
+    "omp",
+    "oh-my-pi",
+    "omp-plugin",
     "pi-package",
-    "pi",
     "acp",
     "agent-client-protocol",
-    "codex",
+    "antigravity",
+    "agy",
     "extension"
   ],
+  "omp": {
+    "name": "ACP Delegate",
+    "description": "Delegate focused tasks from OMP to ACP v1 stdio coding agents (Antigravity agy acp by default)",
+    "extensions": [
+      "./index.ts"
+    ]
+  },
   "pi": {
     "extensions": [
       "./index.ts"
     ]
   },
   "dependencies": {
-    "@agentclientprotocol/codex-acp": "1.12.0",
     "@agentclientprotocol/sdk": "^1.4.0"
   },
-  "peerDependencies": {
-    "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*",
-    "typebox": "*"
-  },
   "devDependencies": {
-    "@earendil-works/pi-ai": "0.85.1",
-    "@earendil-works/pi-coding-agent": "0.85.1",
-    "@earendil-works/pi-tui": "0.85.1",
     "@types/node": "20.19.43",
-    "typebox": "1.3.7",
     "typescript": "5.9.3",
     "vitest": "^3.2.4"
   }

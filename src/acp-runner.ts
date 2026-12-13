@@ -13,7 +13,7 @@ import {
 
 const CANCEL_GRACE_MS = 300;
 const CLOSE_GRACE_MS = 300;
-const CLIENT_INFO: acp.Implementation = { name: "pi-acp-delegate", version: "0.2.0" };
+const CLIENT_INFO: acp.Implementation = { name: "omp-acp-delegate", version: "0.3.0" };
 
 export interface AcpRunResult {
   readonly text: string;
@@ -116,7 +116,7 @@ export async function runAcpTask(options: AcpRunOptions): Promise<AcpRunResult> 
       Readable.toWeb(process.child.stdout) as unknown as ReadableStream<Uint8Array>,
     );
 
-    connection = acp.client({ name: "pi-acp-delegate" })
+    connection = acp.client({ name: "omp-acp-delegate" })
       .onNotification(acp.methods.client.session.update, context => {
         collector.accept(context.params.update);
       })

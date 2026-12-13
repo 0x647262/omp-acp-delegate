@@ -1,22 +1,33 @@
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+export const ENV_COMMAND = "OMP_ACP_COMMAND";
+export const ENV_ARGS = "OMP_ACP_ARGS";
+export const ENV_ENV = "OMP_ACP_ENV";
+export const ENV_LABEL = "OMP_ACP_LABEL";
 
-export const ENV_COMMAND = "PI_ACP_COMMAND";
-export const ENV_ARGS = "PI_ACP_ARGS";
-export const ENV_ENV = "PI_ACP_ENV";
-export const ENV_LABEL = "PI_ACP_LABEL";
+export const LEGACY_ENV_COMMAND = "PI_ACP_COMMAND";
+export const LEGACY_ENV_ARGS = "PI_ACP_ARGS";
+export const LEGACY_ENV_ENV = "PI_ACP_ENV";
+export const LEGACY_ENV_LABEL = "PI_ACP_LABEL";
+
+export const DEFAULT_AGY_COMMAND = "agy";
+export const DEFAULT_AGY_ARGS: readonly string[] = ["acp"];
+export const DEFAULT_AGY_LABEL = "Antigravity ACP";
 
 export interface AgentConfig {
   readonly label: string;
   readonly command: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
-  readonly source: "codex-default" | "environment";
+  readonly source: "agy-default" | "environment";
 }
 
-interface PackageManifest {
-  bin?: string | Record<string, string>;
+function pickEnv(
+  env: NodeJS.ProcessEnv,
+  primary: string,
+  legacy: string,
+): { value: string | undefined; name: string } {
+  if (env[primary] !== undefined) return { value: env[primary], name: primary };
+  if (env[legacy] !== undefined) return { value: env[legacy], name: legacy };
+  return { value: undefined, name: primary };
 }
 
 function parseStringArray(value: string | undefined, name: string): string[] {
@@ -51,24 +62,16 @@ function parseStringMap(value: string | undefined, name: string): Record<string,
   return Object.fromEntries(entries) as Record<string, string>;
 }
 
-function resolveCodexBin(): string {
-  const require = createRequire(import.meta.url);
-  const manifestPath = require.resolve("@agentclientprotocol/codex-acp/package.json");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PackageManifest;
-  const bin = typeof manifest.bin === "string"
-    ? manifest.bin
-    : manifest.bin?.["codex-acp"];
-  if (!bin) {
-    throw new Error("@agentclientprotocol/codex-acp does not declare the codex-acp binary");
-  }
-  return resolve(dirname(manifestPath), bin);
-}
-
 export function resolveAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
-  const command = env[ENV_COMMAND]?.trim();
-  const args = parseStringArray(env[ENV_ARGS], ENV_ARGS);
-  const childEnv = parseStringMap(env[ENV_ENV], ENV_ENV);
-  const configuredLabel = env[ENV_LABEL]?.trim();
+  const commandEnv = pickEnv(env, ENV_COMMAND, LEGACY_ENV_COMMAND);
+  const argsEnv = pickEnv(env, ENV_ARGS, LEGACY_ENV_ARGS);
+  const envMapEnv = pickEnv(env, ENV_ENV, LEGACY_ENV_ENV);
+  const labelEnv = pickEnv(env, ENV_LABEL, LEGACY_ENV_LABEL);
+
+  const command = commandEnv.value?.trim();
+  const args = parseStringArray(argsEnv.value, argsEnv.name);
+  const childEnv = parseStringMap(envMapEnv.value, envMapEnv.name);
+  const configuredLabel = labelEnv.value?.trim();
 
   if (command) {
     return {
@@ -79,18 +82,21 @@ export function resolveAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentC
       source: "environment",
     };
   }
-  if (args.length > 0) throw new Error(ENV_ARGS + " requires " + ENV_COMMAND);
+  if (args.length > 0) {
+    const requiredCommand = argsEnv.name === LEGACY_ENV_ARGS ? LEGACY_ENV_COMMAND : ENV_COMMAND;
+    throw new Error(argsEnv.name + " requires " + requiredCommand);
+  }
   return {
-    label: configuredLabel || "Codex ACP",
-    command: process.execPath,
-    args: [resolveCodexBin()],
+    label: configuredLabel || DEFAULT_AGY_LABEL,
+    command: DEFAULT_AGY_COMMAND,
+    args: [...DEFAULT_AGY_ARGS],
     env: childEnv,
-    source: "codex-default",
+    source: "agy-default",
   };
 }
 
 export function formatConfigStatus(config: AgentConfig): string {
-  const kind = config.source === "codex-default" ? "default" : "configured";
+  const kind = config.source === "agy-default" ? "default" : "configured";
   return "ACP agent: " + config.label + " (" + kind + "); command: " +
     [config.command, ...config.args].join(" ");
 }

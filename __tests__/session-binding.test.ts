@@ -1,4 +1,4 @@
-import type { CustomEntry, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { HostSessionEntry } from "../src/host-types.ts";
 import { describe, expect, it } from "vitest";
 import type { AgentConfig } from "../src/config.ts";
 import {
@@ -10,7 +10,7 @@ import {
   resolveSessionBinding,
 } from "../src/session-binding.ts";
 
-function entry(data: unknown, id = crypto.randomUUID()): CustomEntry {
+function entry(data: unknown, id = crypto.randomUUID()): HostSessionEntry {
   return {
     type: "custom",
     id,
@@ -21,7 +21,7 @@ function entry(data: unknown, id = crypto.randomUUID()): CustomEntry {
   };
 }
 
-function unrelated(): SessionEntry {
+function unrelated(): HostSessionEntry {
   return {
     type: "custom",
     id: crypto.randomUUID(),

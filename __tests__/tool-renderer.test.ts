@@ -1,23 +1,20 @@
-import type { AgentToolResult, Theme } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
+import type { HostRenderComponent, HostTheme, HostToolResult } from "../src/host-types.ts";
 import { lifecycleUpdate } from "../src/lifecycle.ts";
 import { acpDelegateRenderers } from "../src/tool-renderer.ts";
 import type { AcpDelegateDetails } from "../src/update-collector.ts";
 
-const theme = {
+const theme: HostTheme = {
   bold: (text: string) => text,
   fg: (_color: string, text: string) => text,
-} as Theme;
+};
 
 function context(overrides: Partial<{
-  lastComponent: Component | undefined;
   executionStarted: boolean;
   expanded: boolean;
   isError: boolean;
 }> = {}) {
   return {
-    lastComponent: undefined,
     executionStarted: true,
     expanded: false,
     isError: false,
@@ -25,27 +22,34 @@ function context(overrides: Partial<{
   };
 }
 
-function rendered(component: Component): string {
+function rendered(component: HostRenderComponent): string {
   return component.render(1_000).map(line => line.trimEnd()).join("\n");
 }
 
 function result(
   text: string,
   details: AcpDelegateDetails = { agent: "Agent", cwd: "/project", updates: [] },
-): AgentToolResult<AcpDelegateDetails> {
+): HostToolResult<AcpDelegateDetails> {
   return { content: [{ type: "text", text }], details };
 }
 
 describe("ACP delegate tool renderer", () => {
-  it("shows Starting and the submitted task before execution", () => {
-    const output = rendered(acpDelegateRenderers.renderCall(
+  it("supports both Pi (args, theme, context) and OMP (args, options, theme) renderCall signatures", () => {
+    const piOutput = rendered(acpDelegateRenderers.renderCall(
       { task: "Inspect the delegation boundary" },
       theme,
       context({ executionStarted: false }),
     ));
+    expect(piOutput).toContain("ACP Delegate · Starting");
+    expect(piOutput).toContain("Task: Inspect the delegation boundary");
 
-    expect(output).toContain("ACP Delegate · Starting");
-    expect(output).toContain("Task: Inspect the delegation boundary");
+    const ompOutput = rendered(acpDelegateRenderers.renderCall(
+      { task: "Inspect OMP rendering" },
+      { expanded: false, isPartial: false },
+      theme,
+    ));
+    expect(ompOutput).toContain("ACP Delegate");
+    expect(ompOutput).toContain("Task: Inspect OMP rendering");
   });
 
   it("keeps Starting visible during the startup partial", () => {

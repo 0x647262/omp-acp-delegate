@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import type { HostExtensionAPI, HostExtensionContext } from "./src/host-types.ts";
 import { resolveAgentConfig, formatConfigStatus } from "./src/config.ts";
 import { runAcpTask } from "./src/acp-runner.ts";
 import { isCancellation } from "./src/errors.ts";
@@ -17,29 +16,66 @@ import {
   resolveSessionBinding,
 } from "./src/session-binding.ts";
 
-export default function acpAdapter(pi: ExtensionAPI): void {
+function buildDelegateParameters(pi: HostExtensionAPI): unknown {
+  const Type = pi.typebox?.Type;
+  if (Type && typeof Type.Object === "function" && typeof Type.String === "function") {
+    return Type.Object({
+      task: Type.String({ minLength: 1, description: "Complete task for the ACP agent" }),
+    });
+  }
+  return {
+    type: "object",
+    properties: {
+      task: {
+        type: "string",
+        minLength: 1,
+        description: "Complete task for the ACP agent",
+      },
+    },
+    required: ["task"],
+    additionalProperties: false,
+  };
+}
+
+function safeOn(
+  pi: HostExtensionAPI,
+  event: string,
+  handler: (event: unknown, ctx: HostExtensionContext) => void | Promise<void>,
+): void {
+  try {
+    pi.on(event, handler);
+  } catch {
+    // Ignore events unsupported by older host runtimes.
+  }
+}
+
+export default function acpAdapter(pi: HostExtensionAPI): void {
   const owner = new RuntimeOwner();
   const queue = new SerialQueue();
   let bindingGeneration = 0;
+
+  pi.setLabel?.("ACP Delegate");
 
   const resetBinding = () => {
     bindingGeneration += 1;
     pi.appendEntry(ACP_SESSION_ENTRY_TYPE, createSessionReset());
   };
 
-  pi.registerTool({
+  pi.registerTool<{ task: string }>({
     name: "acp_delegate",
     label: "ACP Delegate",
-    description: "Delegate a focused task to the configured ACP v1 stdio agent. The current Pi branch reuses one resumable ACP collaboration session while each invocation uses a short-lived child process. The first task must be self-contained because the ACP agent cannot see prior Pi-only conversation.",
-    promptSnippet: "Delegate a clear task to the branch's ACP collaborator (Codex by default)",
+    description:
+      "Delegate a focused task to the configured ACP v1 stdio agent (Antigravity `agy acp` by default). The current branch reuses one resumable ACP collaboration session while each invocation uses a short-lived child process. The first task must be self-contained because the ACP agent cannot see prior OMP/Pi-only conversation.",
+    promptSnippet:
+      "Delegate a clear, bounded task to the branch's ACP collaborator (Antigravity `agy acp` by default)",
     promptGuidelines: [
-      "On the first delegation, include all relevant Pi-only context because the ACP agent cannot see the prior Pi conversation.",
+      "On the first delegation, include all relevant OMP/Pi-only context because the ACP agent cannot see prior conversation.",
       "Follow-up delegations may rely on facts and results already sent to this branch's ACP session, but every call still needs a clear current goal and acceptance criteria.",
     ],
-    parameters: Type.Object({
-      task: Type.String({ minLength: 1, description: "Complete task for the ACP agent" }),
-    }),
-    ...acpDelegateRenderers,
+    loadMode: "essential",
+    parameters: buildDelegateParameters(pi),
+    renderCall: acpDelegateRenderers.renderCall as never,
+    renderResult: acpDelegateRenderers.renderResult as never,
     async execute(_toolCallId, params, piSignal, onUpdate, ctx) {
       if (!params.task.trim()) throw new Error("ACP delegation failed: task must not be blank");
       const cwd = resolve(ctx.cwd);
@@ -124,7 +160,7 @@ export default function acpAdapter(pi: ExtensionAPI): void {
 
   pi.registerCommand("acp", {
     description: "Show ACP status or reset the branch collaboration with /acp new",
-    handler: async (args, ctx: ExtensionContext) => {
+    handler: async (args, ctx: HostExtensionContext) => {
       const argument = args.trim();
       if (argument === "new") {
         if (owner.activeCount > 0) {
@@ -170,15 +206,32 @@ export default function acpAdapter(pi: ExtensionAPI): void {
     },
   });
 
-  pi.on("session_start", event => {
-    if (event.reason === "fork") resetBinding();
+  // Pi emits session_start with reason: "fork"
+  safeOn(pi, "session_start", event => {
+    if ((event as { reason?: string } | undefined)?.reason === "fork") resetBinding();
   });
 
-  pi.on("session_tree", () => {
+  // OMP emits session_branch on /fork, /branch, and /btw promotions
+  safeOn(pi, "session_branch", () => {
     resetBinding();
   });
 
-  pi.on("session_shutdown", async () => {
+  // OMP emits session_switch with reason: "fork" when switching into a fork
+  safeOn(pi, "session_switch", event => {
+    if ((event as { reason?: string } | undefined)?.reason === "fork") resetBinding();
+  });
+
+  // OMP emits session_clear on /clear
+  safeOn(pi, "session_clear", () => {
+    resetBinding();
+  });
+
+  // Both OMP and Pi emit session_tree on session tree navigation
+  safeOn(pi, "session_tree", () => {
+    resetBinding();
+  });
+
+  safeOn(pi, "session_shutdown", async () => {
     await owner.shutdown();
   });
 }
